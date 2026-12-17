@@ -1,0 +1,37 @@
+name: Publicar Beta 8 verificada
+on:
+  push:
+    branches: [entrega-beta8]
+permissions:
+  contents: write
+jobs:
+  publicar:
+    if: github.repository == 'Garrido1999/IdleDeck-PRO-Releases'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validar e publicar somente o instalador e seus metadados
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          exe=IdleDeck-PRO-Setup-19.0.0-beta.8.exe
+          tag=v19.0.0-beta.8
+          api=repos/$GITHUB_REPOSITORY/releases/486445647
+          sha256sum -c <<'HASH'
+          f5f77c7e5049490017c39d9dd880235c1b8446511eb2483a018e05d5861c7765  IdleDeck-PRO-Setup-19.0.0-beta.8.exe
+          2dee42db7f9acc7bb4f63664bab529cd22f4a9c44b5e6616e5bd290fe8471828  IdleDeck-PRO-Setup-19.0.0-beta.8.exe.blockmap
+          cbca5d22d06472a0870c31697ebbbee7b65d1e770b154431f4014104e2451b34  beta.yml
+          HASH
+          gh api "$api" | jq -e --arg tag "$tag" '.draft and .prerelease and .tag_name==$tag and (.assets|length)==0'
+          gh release upload "$tag" "$exe" "$exe.blockmap" beta.yml
+          gh api "$api" > uploaded.json
+          jq -e '.draft and (.assets|length)==3' uploaded.json
+          for file in "$exe" "$exe.blockmap" beta.yml; do
+            digest=sha256:$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg file "$file" --arg hash "$digest" 'any(.assets[]; .name==$file and .state=="uploaded" and .digest==$hash)' uploaded.json
+          done
+          gh api -X PATCH "$api" -F draft=false -F prerelease=true -f make_latest=false --jq .html_url
